@@ -890,6 +890,32 @@ static bool event_dates(char today[11], char tomorrow[11])
     return true;
 }
 
+static void replace_unicode_dashes(char *text)
+{
+    /* Replace problematic Unicode dashes with plain hyphen-minus.
+       Covers U+2010..U+2015 (hyphen, non-breaking hyphen, figure dash,
+       en dash, em dash, horizontal bar) and U+2212 (minus sign). */
+    for (char *p = text; *p; )
+    {
+        if ((unsigned char)p[0] == 0xE2 && p[1] == 0x80 &&
+            (p[2] >= 0x90 && p[2] <= 0x95))
+        {
+            /* Shift remaining bytes left by 2 (replace 3-byte sequence with 1-byte '-') */
+            memmove(p, p + 2, strlen(p + 2) + 1);
+            *p = '-';
+        }
+        else if ((unsigned char)p[0] == 0xE2 && p[1] == 0x88 && p[2] == 0x92)
+        {
+            memmove(p, p + 2, strlen(p + 2) + 1);
+            *p = '-';
+        }
+        else
+        {
+            p++;
+        }
+    }
+}
+
 static void copy_event_field(char *destination, size_t size, const char *source)
 {
     if (!source || !source[0] || size == 0)
@@ -911,22 +937,7 @@ static void copy_event_field(char *destination, size_t size, const char *source)
     memcpy(destination, source, copy_length);
     destination[copy_length] = '\0';
     html_to_text(destination);
-    /* Replace problematic Unicode dashes with plain hyphen-minus.
-       En dash (U+2013): 0xE2 0x80 0x9C, Em dash (U+2014): 0xE2 0x80 0x9D. */
-    for (char *p = destination; *p; )
-    {
-        if ((unsigned char)p[0] == 0xE2 && p[1] == 0x80 &&
-            (p[2] == 0x9C || p[2] == 0x9D || p[2] == 0x9E))
-        {
-            /* Shift remaining bytes left by 2 (replace 3-byte sequence with 1-byte '-') */
-            memmove(p, p + 2, strlen(p + 2) + 1);
-            *p = '-';
-        }
-        else
-        {
-            p++;
-        }
-    }
+    replace_unicode_dashes(destination);
 }
 
 typedef struct
@@ -2217,6 +2228,13 @@ static void load_cache(void)
         current_data.event_image_generation++;
         current_data.photo_ready = false;
         current_data.photo_error = false;
+        /* Fix dashes in events cached by an older firmware version. */
+        for (int e = 0; e < current_data.event_count; e++)
+        {
+            replace_unicode_dashes(current_data.events[e].title);
+            replace_unicode_dashes(current_data.events[e].place);
+            replace_unicode_dashes(current_data.events[e].description);
+        }
         ESP_LOGI(TAG, "Restored cached content");
     }
     nvs_close(handle);
