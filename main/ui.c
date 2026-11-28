@@ -1606,23 +1606,32 @@ static void ui_task(void *unused)
             !splash_visible && !qr_visible && active_page == PAGE_CURRENT &&
             snapshot->events_valid && active_subpage[PAGE_CURRENT] < snapshot->event_count;
         if (page_changed || ota_redraw) {
-            bool photo_page_changed = active_page == PAGE_PHOTOS &&
-                (active_page != previous_page ||
-                 active_subpage[PAGE_PHOTOS] != previous_subpage);
-            bool leaving_photo_page = previous_page == PAGE_PHOTOS &&
-                                      active_page != PAGE_PHOTOS;
+            bool entering_photo_page =
+                active_page == PAGE_PHOTOS && previous_page != PAGE_PHOTOS;
+            bool photo_subpage_changed =
+                active_page == PAGE_PHOTOS &&
+                active_subpage[PAGE_PHOTOS] != previous_subpage;
+            bool photo_page_changed = entering_photo_page || photo_subpage_changed;
             bool photo_prefetched = false;
             if (active_page != PAGE_PHOTOS) photo_request_pending = false;
             if (photo_page_changed) {
                 photo_prefetched = data_promote_prefetched_photo();
-                photo_request_pending = !photo_prefetched;
-                if (photo_prefetched) data_snapshot(snapshot);
+                if (photo_prefetched) {
+                    data_snapshot(snapshot);
+                    photo_request_pending = false;
+                }
             }
             draw_page(snapshot, timer_progress, splash_visible);
             if (photo_page_changed && !photo_prefetched) {
-                data_request_photo();
+                /* Keep the cached photo when returning to the page so the
+                 * "Bild wird geladen" message is avoided. */
+                bool keep_cached = entering_photo_page && !photo_subpage_changed &&
+                                   snapshot->photo_ready;
+                if (!keep_cached) {
+                    data_request_photo();
+                    photo_request_pending = true;
+                }
             }
-            if (leaving_photo_page) data_release_photo();
             if (active_page == PAGE_PHOTOS && snapshot->photo_ready) {
                 data_prefetch_next_photo();
             }
