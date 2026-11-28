@@ -54,6 +54,7 @@ static bool photo_request_pending;
 static bool sleep_pending;
 static int calendar_month_offset;
 static int calendar_scroll_offset;
+static bool calendar_user_scrolled;
 static TickType_t setup_visible_until;
 static TickType_t touch_started_at;
 static int touch_start_x;
@@ -888,6 +889,41 @@ static void calendar_short_group_name(const char *name, char *short_name,
     }
 }
 
+static void calendar_scroll_to_today(const app_data_t *data)
+{
+    const int row_pitch = 30;
+    const int cell_height = 28;
+    const int viewport_height = 126;
+
+    calendar_scroll_offset = 0;
+    calendar_user_scrolled = false;
+    if (calendar_month_offset != 0 || !config_ntp_synced()) return;
+
+    time_t now = time(NULL);
+    struct tm today;
+    if (now < 1704067200 || !localtime_r(&now, &today)) return;
+
+    int year, month, first_weekday, days, rows;
+    calendar_month_layout(data, calendar_month_offset, &year, &month,
+                          &first_weekday, &days, &rows);
+    if (today.tm_year + 1900 != year || today.tm_mon + 1 != month) return;
+
+    int today_row = (first_weekday + today.tm_mday - 1) / 7;
+    int offset = today_row * row_pitch - (viewport_height - cell_height) / 2;
+    int scroll_limit = calendar_scroll_limit(data);
+    if (offset < 0) offset = 0;
+    if (offset > scroll_limit) offset = scroll_limit;
+    calendar_scroll_offset = offset;
+}
+
+static uint16_t calendar_today_border_color(uint16_t background)
+{
+    uint16_t red = (~background >> 11) & 0x1F;
+    uint16_t green = (~background >> 5) & 0x3F;
+    uint16_t blue = ~background & 0x1F;
+    return (red << 11) | (green << 5) | blue;
+}
+
 static void draw_calendar(const app_data_t *data)
 {
     static const char *weekdays[] = {"Mo", "Di", "Mi", "Do", "Fr", "Sa", "So"};
@@ -902,6 +938,8 @@ static void draw_calendar(const app_data_t *data)
     int year, month, first_weekday, days, rows;
     calendar_month_layout(data, calendar_month_offset, &year, &month,
                           &first_weekday, &days, &rows);
+    if (!calendar_user_scrolled && calendar_month_offset == 0)
+        calendar_scroll_to_today(data);
     int scroll_limit = calendar_scroll_limit(data);
     if (calendar_scroll_offset < 0) calendar_scroll_offset = 0;
     if (calendar_scroll_offset > scroll_limit) calendar_scroll_offset = scroll_limit;
@@ -990,12 +1028,13 @@ static void draw_calendar(const app_data_t *data)
         }
         if (today_valid && in_month && today.tm_year + 1900 == year &&
             today.tm_mon + 1 == month && today.tm_mday == day) {
-            display_line(x, y, x + cell_width - 1, y, COLOR_ORANGE);
+            uint16_t border = calendar_today_border_color(background);
+            display_line(x, y, x + cell_width - 1, y, border);
             display_line(x, y + cell_height - 1, x + cell_width - 1,
-                         y + cell_height - 1, COLOR_ORANGE);
-            display_line(x, y, x, y + cell_height - 1, COLOR_ORANGE);
+                         y + cell_height - 1, border);
+            display_line(x, y, x, y + cell_height - 1, border);
             display_line(x + cell_width - 1, y, x + cell_width - 1,
-                         y + cell_height - 1, COLOR_ORANGE);
+                         y + cell_height - 1, border);
         }
     }
 
@@ -1377,16 +1416,17 @@ static void ui_task(void *unused)
                 if (selected >= 0 && selected < PAGE_COUNT) {
                     active_page = (page_t)selected;
                     active_subpage[active_page] = 0;
-                    if (active_page == PAGE_CALENDAR) calendar_scroll_offset = 0;
+                    if (active_page == PAGE_CALENDAR)
+                        calendar_scroll_to_today(snapshot);
                 }
             }
             if (touched && !was_touched && y >= 40 && y <= 218) {
                 if (active_page == PAGE_CALENDAR && x <= 28) {
                     calendar_month_offset--;
-                    calendar_scroll_offset = 0;
+                    calendar_scroll_to_today(snapshot);
                 } else if (active_page == PAGE_CALENDAR && x >= 292) {
                     calendar_month_offset++;
-                    calendar_scroll_offset = 0;
+                    calendar_scroll_to_today(snapshot);
                 } else if (active_page != PAGE_CALENDAR && x <= 28) {
                     active_subpage[active_page] =
                         (active_subpage[active_page] + active_subpage_count - 1) %
@@ -1401,6 +1441,7 @@ static void ui_task(void *unused)
                 touch_start_y >= 86 && touch_start_y <= 218) {
                 int vertical_drag = touch_start_y - y;
                 if (abs(vertical_drag) >= 12) {
+                    calendar_user_scrolled = true;
                     calendar_scroll_offset += vertical_drag;
                     int scroll_limit = calendar_scroll_limit(snapshot);
                     if (calendar_scroll_offset < 0) calendar_scroll_offset = 0;

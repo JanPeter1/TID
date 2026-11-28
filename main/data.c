@@ -2254,6 +2254,26 @@ static void save_cache(void)
     nvs_close(handle);
 }
 
+static void request_initial_photo_prefetch(void)
+{
+    bool queue_request = false;
+    xSemaphoreTake(data_lock, portMAX_DELAY);
+    if (!photo_requested && !photo_prefetch_requested && !photo_prefetch_ready &&
+        !photo_prefetch_jpeg_in_use && !current_data.photo_ready)
+    {
+        photo_prefetch_serial++;
+        photo_prefetch_requested = true;
+        photo_prefetch_jpeg_size = 0;
+        photo_prefetch_path[0] = '\0';
+        photo_prefetch_title[0] = '\0';
+        photo_prefetch_date[0] = '\0';
+        queue_request = true;
+    }
+    xSemaphoreGive(data_lock);
+    if (queue_request)
+        xEventGroupSetBits(refresh_events, PHOTO_PREFETCH_BIT);
+}
+
 static void refresh_task(void *unused)
 {
     (void)unused;
@@ -2262,6 +2282,7 @@ static void refresh_task(void *unused)
     bool photo_pending = false;
     bool photo_prefetch_pending = false;
     bool event_image_pending = false;
+    bool initial_photo_prefetch_done = false;
     bool waiting_for_ip_logged = false;
     bool waiting_for_time_logged = false;
     while (true)
@@ -2325,6 +2346,11 @@ static void refresh_task(void *unused)
             xSemaphoreGive(data_lock);
             last_refresh = xTaskGetTickCount();
             refresh_pending = false;
+            if (!initial_photo_prefetch_done)
+            {
+                initial_photo_prefetch_done = true;
+                request_initial_photo_prefetch();
+            }
         }
         if (photo_pending)
         {

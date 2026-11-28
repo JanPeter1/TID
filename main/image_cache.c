@@ -147,14 +147,7 @@ static void get_usage(size_t *used_bytes, size_t *total_bytes)
 {
     *used_bytes = 0;
     *total_bytes = 0;
-    lfs_t *lfs = NULL;
-    const esp_partition_t *part = esp_partition_find_first(ESP_PARTITION_TYPE_DATA, ESP_PARTITION_SUBTYPE_DATA_FAT, IMAGE_CACHE_PARTITION_LABEL);
-    if (!part) return;
-    esp_littlefs_get_lfs(part->label, &lfs);
-    if (!lfs) return;
-    lfs_soff_t used = lfs_fs_size(lfs);
-    if (used >= 0) *used_bytes = (size_t)used;
-    *total_bytes = part->size;
+    esp_littlefs_info(IMAGE_CACHE_PARTITION_LABEL, total_bytes, used_bytes);
 }
 
 void image_cache_evict_if_needed(void)
@@ -179,12 +172,12 @@ void image_cache_evict_if_needed(void)
 
     struct dirent *entry;
     struct stat oldest_st;
-    char oldest_path[128] = {0};
+    char oldest_path[320] = {0};
     bool found = false;
 
     while ((entry = readdir(dir)) != NULL) {
         if (entry->d_type != DT_REG) continue;
-        char path[128];
+        char path[320];
         snprintf(path, sizeof(path), "%s/%s", IMAGE_CACHE_BASE_PATH, entry->d_name);
         struct stat st;
         if (stat(path, &st) != 0) continue;
@@ -215,7 +208,7 @@ void image_cache_clear(void)
     struct dirent *entry;
     while ((entry = readdir(dir)) != NULL) {
         if (entry->d_type != DT_REG) continue;
-        char path[128];
+        char path[320];
         snprintf(path, sizeof(path), "%s/%s", IMAGE_CACHE_BASE_PATH, entry->d_name);
         unlink(path);
     }

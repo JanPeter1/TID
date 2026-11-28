@@ -114,12 +114,13 @@ Bitte prüfen und bei Bedarf auffüllen:
 ---
 # Kostenbeteiligung
 @qr BCD\n002\n1\nSCT\nGENODEF1S09\nKerstin Riegel\nDE41 2509 0500 0102 9851 52\n\n\n\nTexel xx.xx.20xx - xx.xx.20xx
-Pro Woche Urlaub wäre es hilfreich 400-600 Euro Kostenbeteiligung für die Hauptsaison und 200-300 Euro pro Woche zu den übrigen Jahreszeiten auf das Texelkonto (Inhaberin: Kerstin Riegel, SPARDA-BANK Hannover, IBAN: DE41 2509 0500 0102 9851 52; BIC: GENODEF1S09) einsammeln zu können.
+Pro Woche Urlaub wäre es hilfreich 400-600 Euro Kostenbeteiligung für die Hauptsaison und 200-300 Euro pro Woche zu den übrigen Jahreszeiten auf das Texelkonto (Inhaberin: Kerstin Riegel, SPARDA-BANK Hannover,
+IBAN: DE41 2509 0500 0102 9851 52; BIC: GENODEF1S09) einsammeln zu können.
 Das entspricht weniger als der Hälfte des üblichen Preises der Bungalows.
-Wer aber dies nicht zahlen kann, meldet sich einfach bei uns und wir finden eine Lösung. Uns ist wichtig, dass wir alle auch weiterhin die Insel genießen können.
+Wer dies nicht zahlen kann, meldet sich bei uns.
 
 ---
 # Schlafsofa
-@url https://familie-riegel.de/tx94/?Anleitungen
+@url https://www.familie-riegel.de/tx94/?download=Anleitung%20Schlafsofa.pdf
 @image Schlafsofa.jpg
 Die Anleitung für das Schlafsofa ist als PDF auf der Haus-Infoseite verfügbar.
