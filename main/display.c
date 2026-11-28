@@ -879,3 +879,8 @@ void display_refresh_now(void)
         lv_refr_now(lv_display);
     }
 }
+
+void display_set_brightness(uint8_t percent)
+{
+    display_hw_set_brightness(percent);
+}

@@ -2,6 +2,7 @@
 
 #include "boards/board_config.h"
 #include "driver/gpio.h"
+#include "driver/ledc.h"
 #include "driver/spi_master.h"
 #include "esp_check.h"
 #include "esp_log.h"
@@ -47,12 +48,26 @@ static esp_err_t initialize_ili9341(void)
     };
     ESP_RETURN_ON_ERROR(gpio_config(&dc_config), TAG, "configure display DC");
 
-    gpio_config_t backlight_config = {
-        .pin_bit_mask = 1ULL << BOARD_TFT_PIN_BL,
-        .mode = GPIO_MODE_OUTPUT,
+    ledc_timer_config_t backlight_timer = {
+        .speed_mode = LEDC_LOW_SPEED_MODE,
+        .duty_resolution = LEDC_TIMER_10_BIT,
+        .timer_num = 0,
+        .freq_hz = 5000,
+        .clk_cfg = LEDC_AUTO_CLK,
     };
-    ESP_RETURN_ON_ERROR(gpio_config(&backlight_config), TAG, "configure backlight");
-    gpio_set_level(BOARD_TFT_PIN_BL, 0);
+    ESP_RETURN_ON_ERROR(ledc_timer_config(&backlight_timer), TAG,
+                        "configure backlight timer");
+    ledc_channel_config_t backlight_channel = {
+        .gpio_num = BOARD_TFT_PIN_BL,
+        .speed_mode = LEDC_LOW_SPEED_MODE,
+        .channel = 0,
+        .intr_type = LEDC_INTR_DISABLE,
+        .timer_sel = 0,
+        .duty = 0,
+        .hpoint = 0,
+    };
+    ESP_RETURN_ON_ERROR(ledc_channel_config(&backlight_channel), TAG,
+                        "configure backlight channel");
 
     spi_bus_config_t bus = {
         .mosi_io_num = BOARD_TFT_PIN_MOSI,
@@ -74,7 +89,8 @@ static esp_err_t initialize_ili9341(void)
     ESP_RETURN_ON_ERROR(spi_bus_add_device(BOARD_TFT_SPI_HOST, &device, &tft),
                         TAG, "add ILI9341 to SPI bus");
 
-    gpio_set_level(BOARD_TFT_PIN_BL, 1);
+    ledc_set_duty(LEDC_LOW_SPEED_MODE, 0, 1023);
+    ledc_update_duty(LEDC_LOW_SPEED_MODE, 0);
     vTaskDelay(pdMS_TO_TICKS(20));
     ESP_RETURN_ON_ERROR(send_command(0x01, NULL, 0), TAG, "reset ILI9341");
     vTaskDelay(pdMS_TO_TICKS(120));
@@ -332,5 +348,18 @@ void display_hw_flush(lv_display_t *display, const lv_area_t *area,
     flush_ili9341(display, area, pixels);
 #elif CONFIG_TID_BOARD_JC3248W535C
     flush_axs15231b(display, area, pixels);
+#endif
+}
+
+void display_hw_set_brightness(uint8_t percent)
+{
+    if (percent > 100) percent = 100;
+    uint32_t duty = (uint32_t)1023 * percent / 100U;
+#if CONFIG_TID_BOARD_CYD
+    ledc_set_duty(LEDC_LOW_SPEED_MODE, 0, duty);
+    ledc_update_duty(LEDC_LOW_SPEED_MODE, 0);
+#elif CONFIG_TID_BOARD_JC3248W535C
+    ledc_set_duty(LEDC_LOW_SPEED_MODE, 1, duty);
+    ledc_update_duty(LEDC_LOW_SPEED_MODE, 1);
 #endif
 }

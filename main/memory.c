@@ -22,9 +22,16 @@ void *memory_alloc(size_t size, memory_allocation_t allocation)
 
     void *memory = heap_caps_malloc(size, capabilities);
     if (!memory && allocation == MEMORY_ALLOC_LARGE && BOARD_HAS_PSRAM) {
-        ESP_LOGW(TAG, "PSRAM allocation of %u bytes failed; trying internal RAM",
-                 (unsigned)size);
-        memory = heap_caps_malloc(size, MALLOC_CAP_INTERNAL | MALLOC_CAP_8BIT);
+        ESP_LOGW(TAG,
+                 "PSRAM allocation of %u bytes (caps 0x%x, free %u, largest %u) "
+                 "failed; trying SPIRAM-only then internal RAM",
+                 (unsigned)size, (unsigned)capabilities,
+                 (unsigned)heap_caps_get_free_size(capabilities),
+                 (unsigned)heap_caps_get_largest_free_block(capabilities));
+        memory = heap_caps_malloc(size, MALLOC_CAP_SPIRAM);
+        if (!memory) {
+            memory = heap_caps_malloc(size, MALLOC_CAP_INTERNAL | MALLOC_CAP_8BIT);
+        }
     }
     if (!memory) {
         ESP_LOGE(TAG, "Could not allocate %u bytes (class %u)",

@@ -35,6 +35,7 @@
 #define IMAGE_SLOT_Y 56           /* (54 + (85‑81)/2)   – centered */
 #define PAGE_ROTATE_INTERVAL_MS 60000
 #define SPLASH_DURATION_MS 60000
+#define BACKLIGHT_DIM_DELAY_MS 30000
 
 typedef enum {
     PAGE_CURRENT,
@@ -130,8 +131,8 @@ static void draw_side_buttons(void)
 {
     display_fill_round_rect(2, 96, 24, 64, COLOR_PANEL);
     display_fill_round_rect(294, 96, 24, 64, COLOR_PANEL);
-    display_text_bg(7, 114, "<", COLOR_ORANGE, COLOR_PANEL, 2);
-    display_text_bg(299, 114, ">", COLOR_ORANGE, COLOR_PANEL, 2);
+    display_text_bg(7, 118, "<", COLOR_ORANGE, COLOR_PANEL, 2);
+    display_text_bg(299, 118, ">", COLOR_ORANGE, COLOR_PANEL, 2);
 }
 
 static uint8_t page_subpage_count(page_t page, const app_data_t *data)
@@ -1378,6 +1379,8 @@ static void ui_task(void *unused)
     TickType_t last_auto_advance = xTaskGetTickCount();
     TickType_t splash_started = last_auto_advance;
     TickType_t last_stack_report = xTaskGetTickCount();
+    TickType_t last_touch_tick = xTaskGetTickCount();
+    bool backlight_dimmed = false;
     bool splash_dismissed = false;
     while (true) {
         display_process();
@@ -1385,6 +1388,17 @@ static void ui_task(void *unused)
         int y = 0;
         bool touched = display_touch_read(&x, &y);
         TickType_t now = xTaskGetTickCount();
+        if (touched) {
+            last_touch_tick = now;
+            if (backlight_dimmed) {
+                display_set_brightness(100);
+                backlight_dimmed = false;
+            }
+        } else if (!backlight_dimmed &&
+                   now - last_touch_tick >= pdMS_TO_TICKS(BACKLIGHT_DIM_DELAY_MS)) {
+            display_set_brightness(80);
+            backlight_dimmed = true;
+        }
         bool splash_visible = !splash_dismissed &&
             now - splash_started < pdMS_TO_TICKS(SPLASH_DURATION_MS);
         data_snapshot(snapshot);

@@ -42,3 +42,4 @@ void display_text_bg(int x, int y, const char *text, uint16_t foreground,
 void display_draw_frame(void);
 void display_draw_message(const char *title, const char *body);
 void display_refresh_now(void);
+void display_set_brightness(uint8_t percent);
