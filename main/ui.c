@@ -1362,6 +1362,28 @@ static void draw_page(const app_data_t *data, uint8_t timer_progress,
     draw_ota_progress();
 }
 
+static void start_manual_ota_update(app_data_t *data)
+{
+    ota_manifest_t manifest = {0};
+    /* Set before the check so every phase (check, erase, download,
+     * verify) is drawn by ota_status_changed(). */
+    s_ota_snapshot = data;
+    esp_err_t err = ota_check_update(&manifest);
+    if (err == ESP_OK && manifest.available) {
+        ESP_LOGI("ui", "Manual OTA check: update available %s, starting update",
+                 manifest.version);
+        ota_start_update(&manifest);
+    } else if (err == ESP_OK) {
+        ESP_LOGI("ui", "Manual OTA check: no update");
+    } else {
+        ESP_LOGW("ui", "Manual OTA check failed: %s", esp_err_to_name(err));
+    }
+    /* Only reached without a reboot: keep the result ("aktuell" /
+     * "Fehler") visible for a moment. */
+    vTaskDelay(pdMS_TO_TICKS(3000));
+    s_ota_snapshot = NULL;
+}
+
 static void ui_task(void *unused)
 {
     (void)unused;
@@ -1480,31 +1502,17 @@ static void ui_task(void *unused)
             if (touched && !was_touched && y >= 228 && x >= 290) {
                 setup_touch_started_at = now;
             }
+            if (touched && setup_touch_started_at != 0 &&
+                now - setup_touch_started_at >= pdMS_TO_TICKS(2000)) {
+                /* Long press starts the OTA update immediately, without
+                 * waiting for the finger to be released. */
+                setup_touch_started_at = 0;
+                start_manual_ota_update(snapshot);
+            }
             if (!touched && was_touched && y >= 228 && x >= 290 &&
                 setup_touch_started_at != 0) {
-                TickType_t held = now - setup_touch_started_at;
                 setup_touch_started_at = 0;
-                if (held >= pdMS_TO_TICKS(2000)) {
-                    ota_manifest_t manifest = {0};
-                    /* Set before the check so every phase (check, erase,
-                     * download, verify) is drawn by ota_status_changed(). */
-                    s_ota_snapshot = snapshot;
-                    esp_err_t err = ota_check_update(&manifest);
-                    if (err == ESP_OK && manifest.available) {
-                        ESP_LOGI("ui", "Manual OTA check: update available %s, starting update",
-                                 manifest.version);
-                        ota_start_update(&manifest);
-                    } else if (err == ESP_OK) {
-                        ESP_LOGI("ui", "Manual OTA check: no update");
-                    } else {
-                        ESP_LOGW("ui", "Manual OTA check failed: %s",
-                                 esp_err_to_name(err));
-                    }
-                    /* Only reached without a reboot: keep the result
-                     * ("aktuell" / "Fehler") visible for a moment. */
-                    vTaskDelay(pdMS_TO_TICKS(3000));
-                    s_ota_snapshot = NULL;
-                } else if (config_setup_ap_active()) {
+                if (config_setup_ap_active()) {
                     esp_err_t err = config_stop_setup_ap();
                     setup_credentials_visible = false;
                     if (err != ESP_OK) {
