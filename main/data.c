@@ -52,9 +52,13 @@
 #define CACHE_PARTITION "content_cache"
 #define CACHE_NAMESPACE "content"
 #define CACHE_KEY "last_good"
+#define REFRESH_TIME_KEY "refresh_epoch"
 
 static const char *TAG = "data";
 static app_data_t current_data;
+/* Wall-clock time of the last successful full refresh. Persisted in NVS so a
+ * wake from deep sleep does not trigger an immediate refetch. */
+static time_t s_last_refresh_epoch;
 static SemaphoreHandle_t data_lock;
 static EventGroupHandle_t refresh_events;
 static uint8_t *photo_jpeg_buffer;
@@ -2274,11 +2278,33 @@ static void request_initial_photo_prefetch(void)
         xEventGroupSetBits(refresh_events, PHOTO_PREFETCH_BIT);
 }
 
+static void load_refresh_epoch(void)
+{
+    nvs_handle_t handle;
+    if (nvs_open_from_partition(CACHE_PARTITION, CACHE_NAMESPACE,
+                                NVS_READONLY, &handle) != ESP_OK)
+        return;
+    int64_t value = 0;
+    if (nvs_get_i64(handle, REFRESH_TIME_KEY, &value) == ESP_OK)
+        s_last_refresh_epoch = (time_t)value;
+    nvs_close(handle);
+}
+
+static void save_refresh_epoch(void)
+{
+    nvs_handle_t handle;
+    if (nvs_open_from_partition(CACHE_PARTITION, CACHE_NAMESPACE,
+                                NVS_READWRITE, &handle) != ESP_OK)
+        return;
+    nvs_set_i64(handle, REFRESH_TIME_KEY, (int64_t)s_last_refresh_epoch);
+    nvs_commit(handle);
+    nvs_close(handle);
+}
+
 static void refresh_task(void *unused)
 {
     (void)unused;
-    TickType_t last_refresh = 0;
-    bool refresh_pending = true;
+    bool refresh_pending = false;
     bool photo_pending = false;
     bool photo_prefetch_pending = false;
     bool event_image_pending = false;
@@ -2297,7 +2323,6 @@ static void refresh_task(void *unused)
                                                 config_ntp_synced())
                                                    ? 0
                                                    : pdMS_TO_TICKS(1000));
-        TickType_t now = xTaskGetTickCount();
         if (bits & REFRESH_BIT)
             refresh_pending = true;
         if (bits & PHOTO_BIT)
@@ -2306,7 +2331,13 @@ static void refresh_task(void *unused)
             photo_prefetch_pending = true;
         if (bits & EVENT_IMAGE_BIT)
             event_image_pending = true;
-        if (now - last_refresh >= pdMS_TO_TICKS(REFRESH_INTERVAL_MS))
+        /* Wall-clock based so the interval survives deep sleep (the tick
+         * counter restarts on every wake). Before NTP sync time() is 0 and
+         * the fetch stays gated by the NTP check below. */
+        time_t now_epoch = time(NULL);
+        if (s_last_refresh_epoch == 0 ||
+            now_epoch - s_last_refresh_epoch >=
+                (time_t)(REFRESH_INTERVAL_MS / 1000U))
         {
             refresh_pending = true;
         }
@@ -2344,7 +2375,8 @@ static void refresh_task(void *unused)
             event_image_prefetch_active = current_data.events_valid;
             save_cache();
             xSemaphoreGive(data_lock);
-            last_refresh = xTaskGetTickCount();
+            s_last_refresh_epoch = time(NULL);
+            save_refresh_epoch();
             refresh_pending = false;
             if (!initial_photo_prefetch_done)
             {
@@ -2420,6 +2452,7 @@ esp_err_t data_init(void)
     ESP_LOGI(TAG, "Content cache partition ready; cache record size is %u bytes",
              (unsigned)sizeof(current_data));
     load_cache();
+    load_refresh_epoch();
     if (xTaskCreate(refresh_task, "content_refresh", 12288, NULL, 4, NULL) != pdPASS)
     {
         return ESP_ERR_NO_MEM;
