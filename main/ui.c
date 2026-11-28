@@ -33,7 +33,7 @@
 #define IMAGE_SLOT_TRAY_HEIGHT 85
 #define IMAGE_SLOT_X 184          /* (176 + (112‑96)/2)  – centered */
 #define IMAGE_SLOT_Y 56           /* (54 + (85‑81)/2)   – centered */
-#define PAGE_ROTATE_INTERVAL_MS 60000
+#define PAGE_ROTATE_INTERVAL_MS 45000
 #define SPLASH_DURATION_MS 60000
 #define BACKLIGHT_DIM_DELAY_MS 30000
 
@@ -1031,10 +1031,16 @@ static void draw_calendar(const app_data_t *data)
             today.tm_mon + 1 == month && today.tm_mday == day) {
             uint16_t border = calendar_today_border_color(background);
             display_line(x, y, x + cell_width - 1, y, border);
+            display_line(x, y + 1, x + cell_width - 1, y + 1, border);
             display_line(x, y + cell_height - 1, x + cell_width - 1,
                          y + cell_height - 1, border);
+            display_line(x, y + cell_height - 2, x + cell_width - 1,
+                         y + cell_height - 2, border);
             display_line(x, y, x, y + cell_height - 1, border);
+            display_line(x + 1, y, x + 1, y + cell_height - 1, border);
             display_line(x + cell_width - 1, y, x + cell_width - 1,
+                         y + cell_height - 1, border);
+            display_line(x + cell_width - 2, y, x + cell_width - 2,
                          y + cell_height - 1, border);
         }
     }
@@ -1391,12 +1397,12 @@ static void ui_task(void *unused)
         if (touched) {
             last_touch_tick = now;
             if (backlight_dimmed) {
-                display_set_brightness(100);
+                display_set_brightness(90);
                 backlight_dimmed = false;
             }
         } else if (!backlight_dimmed &&
                    now - last_touch_tick >= pdMS_TO_TICKS(BACKLIGHT_DIM_DELAY_MS)) {
-            display_set_brightness(80);
+            display_set_brightness(70);
             backlight_dimmed = true;
         }
         bool splash_visible = !splash_dismissed &&

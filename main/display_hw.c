@@ -89,7 +89,7 @@ static esp_err_t initialize_ili9341(void)
     ESP_RETURN_ON_ERROR(spi_bus_add_device(BOARD_TFT_SPI_HOST, &device, &tft),
                         TAG, "add ILI9341 to SPI bus");
 
-    ledc_set_duty(LEDC_LOW_SPEED_MODE, 0, 1023);
+    ledc_set_duty(LEDC_LOW_SPEED_MODE, 0, 920);
     ledc_update_duty(LEDC_LOW_SPEED_MODE, 0);
     vTaskDelay(pdMS_TO_TICKS(20));
     ESP_RETURN_ON_ERROR(send_command(0x01, NULL, 0), TAG, "reset ILI9341");
@@ -283,8 +283,8 @@ static esp_err_t initialize_axs15231b(lv_display_t *display)
     ESP_RETURN_ON_ERROR(esp_lcd_panel_disp_on_off(panel, false), TAG,
                         "enable AXS15231B");
 
-    // Turn on backlight at 100%
-    ledc_set_duty(LEDC_LOW_SPEED_MODE, 1, 1023);
+    // Turn on backlight at 90%
+    ledc_set_duty(LEDC_LOW_SPEED_MODE, 1, 920);
     ledc_update_duty(LEDC_LOW_SPEED_MODE, 1);
     return ESP_OK;
 }
