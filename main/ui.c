@@ -15,6 +15,7 @@
 #include "german_font.h"
 #include "info_pages.h"
 #include "ota.h"
+#include "presence.h"
 #include "touch.h"
 #include "web_config.h"
 #include "footer_icons.h"
@@ -36,6 +37,7 @@
 #define PAGE_ROTATE_INTERVAL_MS 45000
 #define SPLASH_DURATION_MS 60000
 #define BACKLIGHT_DIM_DELAY_MS 30000
+#define PRESENCE_SLEEP_TIMEOUT_MS 300000
 
 typedef enum {
     PAGE_CURRENT,
@@ -1418,6 +1420,7 @@ static void ui_task(void *unused)
         TickType_t now = xTaskGetTickCount();
         if (touched) {
             last_touch_tick = now;
+            presence_note_activity();
             if (backlight_dimmed) {
                 display_set_brightness(90);
                 backlight_dimmed = false;
@@ -1549,6 +1552,19 @@ static void ui_task(void *unused)
             active_subpage[active_page] =
                 (active_subpage[active_page] + 1) % active_subpage_count;
             last_auto_advance = now;
+        }
+        if (!sleep_pending && !config_setup_ap_active() && presence_receiving()) {
+            TickType_t last_motion = presence_last_motion_tick();
+            /* The CSI callback runs in the Wi-Fi task and may record a
+             * tick slightly after 'now' was sampled; guard the unsigned
+             * subtraction against underflow (which would look like a
+             * very long idle period). */
+            if (last_motion != 0 && now >= last_motion &&
+                now - last_motion >= pdMS_TO_TICKS(PRESENCE_SLEEP_TIMEOUT_MS)) {
+                sleep_pending = true;
+                ESP_LOGI("ui", "No motion for %d minutes; entering deep sleep",
+                         PRESENCE_SLEEP_TIMEOUT_MS / 60000);
+            }
         }
         if (sleep_pending && !touched) {
             esp_err_t err = touch_driver_enable_deep_sleep_wakeup();

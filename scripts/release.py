@@ -46,8 +46,12 @@ PROJECT_DIR = Path(__file__).resolve().parent.parent
 SDKCONFIG = PROJECT_DIR / "sdkconfig"
 VERSION_FILE = PROJECT_DIR / "version.txt"
 SDKCONFIG_DEFAULTS = PROJECT_DIR / "sdkconfig.defaults"
-IDF_PY = r"D:\Development\ESP32\v6.1\v6.1\esp-idf\tools\idf.py"
-IDF_VENV_PYTHON = r"C:\Espressif\tools\python\v6.1\venv\Scripts\python.exe"
+# ESP-IDF location: IDF_PATH env wins, otherwise the local 6.1.1 install.
+# Tools/venv are always derived from the IDF install so a stale IDF_TOOLS_PATH
+# or IDF_PYTHON_ENV_PATH in the caller's shell cannot break the build.
+IDF_PATH = Path(os.environ.get("IDF_PATH", r"D:\Development\ESP32\v6.1.1\esp-idf"))
+IDF_TOOLS_PATH = Path.home() / ".espressif"
+IDF_PYTHON_ENV_PATH = Path.home() / ".espressif" / "python_env" / "idf6.1_py3.12_env"
 
 
 def load_env() -> None:
@@ -126,16 +130,16 @@ def set_version(new_ver: str) -> None:
             SDKCONFIG.write_text(cleaned, encoding="utf-8")
 
 
-def run_cmd(cmd: list[str], check: bool = True) -> subprocess.CompletedProcess:
-    print(f"$ {' '.join(cmd)}")
+def run_cmd(cmd: list[str] | str, check: bool = True,
+            shell: bool = False) -> subprocess.CompletedProcess:
+    print(f"$ {cmd if isinstance(cmd, str) else ' '.join(cmd)}")
     env = os.environ.copy()
-    env["IDF_PATH"] = os.environ.get("IDF_PATH", "D:\\Development\\ESP32\\v6.1\\v6.1\\esp-idf")
-    env["IDF_TOOLS_PATH"] = os.environ.get("IDF_TOOLS_PATH", "C:\\Espressif\\tools")
-    env["IDF_PYTHON_ENV_PATH"] = os.environ.get("IDF_PYTHON_ENV_PATH", "C:\\Espressif\\tools\\python\\v6.1\\venv")
-    env["ESP_IDF_VERSION"] = os.environ.get("ESP_IDF_VERSION", "6.1.0")
+    env["IDF_PATH"] = str(IDF_PATH)
+    env["IDF_TOOLS_PATH"] = str(IDF_TOOLS_PATH)
+    env["IDF_PYTHON_ENV_PATH"] = str(IDF_PYTHON_ENV_PATH)
+    env["ESP_IDF_VERSION"] = os.environ.get("ESP_IDF_VERSION", "6.1.1")
     env["PYTHONUTF8"] = "1"
-    env["PATH"] = env.get("PATH", "") + ";" + r"C:\Espressif\tools\xtensa-esp-elf\esp-15.2.0_20251204\xtensa-esp-elf\bin"
-    proc = subprocess.run(cmd, env=env, cwd=str(PROJECT_DIR), text=True)
+    proc = subprocess.run(cmd, shell=shell, env=env, cwd=str(PROJECT_DIR), text=True)
     if check and proc.returncode != 0:
         raise subprocess.CalledProcessError(proc.returncode, cmd)
     return proc
@@ -177,7 +181,10 @@ def generate_info_pages() -> None:
 def build_firmware() -> Path:
     """Baut das Projekt und gibt den Pfad zur firmware.bin zurück."""
     print("Baue Firmware ...")
-    run_cmd([IDF_VENV_PYTHON, IDF_PY, "build"], check=True)
+    export = IDF_PATH / "export.bat"
+    if not export.exists():
+        raise FileNotFoundError(f"ESP-IDF export.bat nicht gefunden: {export}")
+    run_cmd(f'call "{export}" && idf.py build', check=True, shell=True)
 
     fw_path = PROJECT_DIR / "build" / "texel_info_display.bin"
     if not fw_path.exists():
