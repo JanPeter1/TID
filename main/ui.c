@@ -1217,29 +1217,37 @@ static void draw_page_content(const app_data_t *data, uint8_t timer_progress,
             if (time_count > DATA_EVENT_TIMES_PER_EVENT) {
                 time_count = DATA_EVENT_TIMES_PER_EVENT;
             }
-            /*
-            ESP_LOGI("ui", "Event %s has %u times, displaying %u",
-                     event->title, event->time_count, time_count);
-            */
-            if (!time_count) {
-                snprintf(event_times, sizeof(event_times), "%s", "ZEIT N.N.");
-            } else {
-                size_t used = 0;
-                for (uint8_t i = 0; i < time_count; i++) {
-                    int written = snprintf(event_times + used,
-                                           sizeof(event_times) - used,
-                                           "%s%02u:%02u", i ? ", " : "",
-                                           (unsigned)(event->times[i] / 60U),
-                                           (unsigned)(event->times[i] % 60U));
-                    if (written < 0 || (size_t)written >=
-                        sizeof(event_times) - used) {
-                        break;
-                    }
-                    used += (size_t)written;
+            size_t used = 0;
+            uint8_t shown_times = 0;
+            for (uint8_t i = 0; i < time_count; i++) {
+                /* 00:00 is used by the source for "no time given". */
+                if (event->times[i] == 0) continue;
+                int written = snprintf(event_times + used,
+                                       sizeof(event_times) - used,
+                                       "%s%02u:%02u", shown_times ? ", " : "",
+                                       (unsigned)(event->times[i] / 60U),
+                                       (unsigned)(event->times[i] % 60U));
+                if (written < 0 ||
+                    (size_t)written >= sizeof(event_times) - used) {
+                    break;
                 }
+                used += (size_t)written;
+                shown_times++;
+            }
+            bool show_time;
+            if (time_count == 0) {
+                snprintf(event_times, sizeof(event_times), "%s", "ZEIT N.N.");
+                show_time = true;
+            } else {
+                show_time = shown_times > 0;
             }
             char event_date[DATA_EVENT_TIMES_TEXT_LENGTH + 12];
-            if (time_count > 1) {
+            if (!show_time) {
+                /* Only 00:00 (or no usable time): show the date without a
+                 * time. */
+                snprintf(event_date, sizeof(event_date), "%.2s.%.2s.%.4s",
+                         event->date + 8, event->date + 5, event->date);
+            } else if (shown_times > 1) {
                 snprintf(event_date, sizeof(event_date), "%.2s.%.2s  %s",
                          event->date + 8, event->date + 5, event_times);
             } else {
@@ -1495,14 +1503,14 @@ static void ui_task(void *unused)
                     }
                 }
             }
-            if (touched && !was_touched && y >= 228 && x >= 226 && x < 258) {
+            if (touched && !was_touched && y >= 228 && x >= 230 && x < 254) {
                 qr_visible = !qr_visible;
             }
-            if (touched && !was_touched && y >= 228 && x >= 258 && x < 290) {
+            if (touched && !was_touched && y >= 228 && x >= 258 && x < 282) {
                 sleep_pending = true;
                 ESP_LOGI("ui", "Entering deep sleep after touch release");
             }
-            if (touched && !was_touched && y >= 228 && x >= 290) {
+            if (touched && !was_touched && y >= 228 && x >= 286 && x < 310) {
                 setup_touch_started_at = now;
             }
             if (touched && setup_touch_started_at != 0 &&
@@ -1512,7 +1520,7 @@ static void ui_task(void *unused)
                 setup_touch_started_at = 0;
                 start_manual_ota_update(snapshot);
             }
-            if (!touched && was_touched && y >= 228 && x >= 290 &&
+            if (!touched && was_touched && y >= 228 && x >= 286 && x < 310 &&
                 setup_touch_started_at != 0) {
                 setup_touch_started_at = 0;
                 if (config_setup_ap_active()) {
