@@ -13,6 +13,7 @@
 #include "freertos/FreeRTOS.h"
 #include "freertos/task.h"
 #include "german_font.h"
+#include "misc/lv_text_private.h"
 #include "info_pages.h"
 #include "ota.h"
 #include "presence.h"
@@ -148,31 +149,6 @@ static uint8_t page_subpage_count(page_t page, const app_data_t *data)
     return subpage_counts[page];
 }
 
-static void draw_subpage_indicator(const app_data_t *data)
-{
-    if (active_page == PAGE_CALENDAR) return;
-    char indicator[12];
-    if (active_page == PAGE_PHOTOS) {
-        if (data->photo_count) {
-            if (data->photo_number) {
-                snprintf(indicator, sizeof(indicator), "%u/%u",
-                         (unsigned)data->photo_number,
-                         (unsigned)data->photo_count);
-            } else {
-                snprintf(indicator, sizeof(indicator), "--/%u",
-                         (unsigned)data->photo_count);
-            }
-        } else {
-            snprintf(indicator, sizeof(indicator), "--/--");
-        }
-    } else {
-        snprintf(indicator, sizeof(indicator), "%u/%u",
-                 active_subpage[active_page] + 1,
-                 page_subpage_count(active_page, data));
-    }
-    display_text_bg(112, 225, indicator, COLOR_ORANGE, COLOR_PANEL, 1);
-}
-
 static void draw_wifi_icon(int center_x, int center_y, uint16_t color, int rssi)
 {
     int active_bars = rssi >= -60 ? 4 : rssi >= -70 ? 3 : rssi >= -80 ? 2 : 1;
@@ -186,9 +162,9 @@ static void draw_wifi_icon(int center_x, int center_y, uint16_t color, int rssi)
 
 static void draw_qr_icon(int x, int y)
 {
-    /* 16x16 icon centered on x, aligned with the 16 px footer (starts at y 224). */
-    (void)y;
-    (void)display_draw_image(x - FOOTER_ICON_SIZE / 2, 224, &footer_icon_qr_white);
+    /* 16x16 icon centered on (x, y). */
+    (void)display_draw_image(x - FOOTER_ICON_SIZE / 2, y - FOOTER_ICON_SIZE / 2,
+                             &footer_icon_qr_white);
 }
 
 static void draw_close_icon(int x, int y)
@@ -205,20 +181,28 @@ static void draw_sleep_icon(int x, int y)
 
 static void draw_setup_icon(int x, int y, uint16_t color)
 {
-    (void)y;
     const lv_image_dsc_t *icon = color == COLOR_ORANGE
         ? &footer_icon_settings_orange : &footer_icon_settings_white;
-    (void)display_draw_image(x - FOOTER_ICON_SIZE / 2, 224, icon);
+    (void)display_draw_image(x - FOOTER_ICON_SIZE / 2, y - FOOTER_ICON_SIZE / 2,
+                             icon);
 }
 
 /* Short OTA status text, or NULL while idle or after a successful update. */
 static const char *ota_status_text(void)
 {
+    static char text[48];
     switch (ota_get_status()) {
         case OTA_STATUS_CHECKING: return "OTA: PRUEFE";
         case OTA_STATUS_UPDATE_AVAILABLE: return "OTA: UPDATE";
         case OTA_STATUS_NO_UPDATE: return "OTA: AKTUELL";
-        case OTA_STATUS_DOWNLOADING: return "OTA: DOWNLOAD";
+        case OTA_STATUS_DOWNLOADING: {
+            const char *version = ota_get_pending_version();
+            if (version && version[0])
+                snprintf(text, sizeof(text), "OTA: DOWNLOAD: v%s", version);
+            else
+                snprintf(text, sizeof(text), "OTA: DOWNLOAD");
+            return text;
+        }
         case OTA_STATUS_WRITING: return "OTA: WRITE";
         case OTA_STATUS_FAILED: return "OTA: FEHLER";
         case OTA_STATUS_IDLE:
@@ -301,12 +285,12 @@ static void ota_status_changed(ota_status_t status, const char *message)
 
 /*
  * Setup banner above the status bar: three lines (SSID, URL, firmware version
- * plus OTA status). It must end at y 224 so it never overlaps the footer.
+ * plus OTA status). It must end at y 220 so it never overlaps the footer.
  */
 static void draw_setup_banner(void)
 {
-    const int top = 179;
-    display_fill_rect(0, top, DISPLAY_WIDTH, 224 - top, COLOR_ORANGE);
+    const int top = 175;
+    display_fill_rect(0, top, DISPLAY_WIDTH, 220 - top, COLOR_ORANGE);
     display_text_bg(4, top, config_ap_ssid(), COLOR_BACKGROUND, COLOR_ORANGE, 1);
     display_text_bg(4, top + 15, "HTTP://192.168.4.1 OHNE LOGIN",
                     COLOR_BACKGROUND, COLOR_ORANGE, 1);
@@ -319,9 +303,22 @@ static void draw_setup_banner(void)
     }
 }
 
-static void draw_status(uint8_t timer_progress)
+static int footer_text_width(const char *text)
 {
-    display_fill_rect(0, 224, DISPLAY_WIDTH, 16, COLOR_PANEL);
+    if (!text || !text[0]) return 0;
+    const lv_text_attributes_t attrs = { 0 };
+    return (int)lv_text_get_width(text, strlen(text), &lv_font_german_12, &attrs);
+}
+
+static void draw_footer(const app_data_t *data, uint8_t timer_progress)
+{
+    /* Taller footer (20 px). The left text block uses equal gaps; the icons
+     * on the right are evenly spaced and slightly wider apart. */
+    const int top = 220;
+    const int text_y = top + 4;
+    const int icon_cy = top + 10;
+    display_fill_rect(0, top, DISPLAY_WIDTH, 240 - top, COLOR_PANEL);
+
     char time_text[9] = "--:-- ";
     char date_text[11] = "--.--.----";
     time_t now = time(NULL);
@@ -331,26 +328,64 @@ static void draw_status(uint8_t timer_progress)
         strcat(time_text, " ");
         strftime(date_text, sizeof(date_text), "%d.%m.%Y", &local_time);
     }
-    display_text_bg(4, 225, time_text, COLOR_ORANGE, COLOR_PANEL, 1);
-    display_text_bg(48, 225, date_text, COLOR_WHITE, COLOR_PANEL, 1);
-    display_set_page_timer(timer_progress);
+
+    char indicator[12] = "";
+    if (active_page != PAGE_CALENDAR) {
+        if (active_page == PAGE_PHOTOS) {
+            if (data->photo_count) {
+                if (data->photo_number)
+                    snprintf(indicator, sizeof(indicator), "%u/%u",
+                             (unsigned)data->photo_number,
+                             (unsigned)data->photo_count);
+                else
+                    snprintf(indicator, sizeof(indicator), "--/%u",
+                             (unsigned)data->photo_count);
+            } else {
+                snprintf(indicator, sizeof(indicator), "--/--");
+            }
+        } else {
+            snprintf(indicator, sizeof(indicator), "%u/%u",
+                     active_subpage[active_page] + 1,
+                     page_subpage_count(active_page, data));
+        }
+    }
+
+    /* Left text block: time, date, page indicator, CACHE with equal gaps. */
+    const int gap = 5;
+    int x = 4;
+    display_text_bg(x, text_y, time_text, COLOR_ORANGE, COLOR_PANEL, 1);
+    x += footer_text_width(time_text) + gap;
+    display_text_bg(x, text_y, date_text, COLOR_WHITE, COLOR_PANEL, 1);
+    x += footer_text_width(date_text) + gap;
+    if (indicator[0]) {
+        display_text_bg(x, text_y, indicator, COLOR_ORANGE, COLOR_PANEL, 1);
+        x += footer_text_width(indicator) + gap;
+    }
+    if (data->from_cache)
+        display_text_bg(x, text_y, "CACHE", COLOR_ORANGE, COLOR_PANEL, 1);
+
     int rssi = config_wifi_rssi();
     uint16_t wifi_color = !config_wifi_connected() ? 0xF800
         : rssi >= -60 ? COLOR_GREEN : rssi >= -75 ? 0xFFE0 : 0xF800;
-    draw_wifi_icon(186, 228, wifi_color, rssi);
+    draw_wifi_icon(200, icon_cy, wifi_color, rssi);
+
+    /* Page timer arc (14x14) centered at x=227. */
+    display_set_page_timer_pos(227 - 7, icon_cy - 7);
+    display_set_page_timer(timer_progress);
+
+    if (qr_visible)
+        draw_close_icon(254, icon_cy);
+    else
+        draw_qr_icon(254, icon_cy);
+    draw_sleep_icon(281, icon_cy);
+    draw_setup_icon(308, icon_cy,
+                    config_setup_ap_active() ? COLOR_ORANGE : COLOR_WHITE);
+
     if (setup_credentials_visible && xTaskGetTickCount() < setup_visible_until) {
         draw_setup_banner();
     } else {
         setup_credentials_visible = false;
     }
-    if (qr_visible) {
-        draw_close_icon(242, 228);
-    } else {
-        draw_qr_icon(242, 228);
-    }
-    draw_sleep_icon(270, 228);
-    draw_setup_icon(298, 228,
-                    config_setup_ap_active() ? COLOR_ORANGE : COLOR_WHITE);
 }
 
 static size_t utf8_sequence_length(const unsigned char *text)
@@ -1177,7 +1212,7 @@ static void draw_page_content(const app_data_t *data, uint8_t timer_progress,
             (active_page == PAGE_INFO && info_pages[active_subpage[PAGE_INFO]].qr_data
                 ? info_pages[active_subpage[PAGE_INFO]].qr_data : NULL);
         snprintf(title, sizeof(title), "QR-CODE: %s", page_name);
-        display_fill_rect(28, 34, 266, 188, COLOR_BACKGROUND);
+        display_fill_rect(28, 34, 266, 186, COLOR_BACKGROUND);
         display_text(34, 40, title, COLOR_ORANGE, 1);
         if (qr_target) {
             draw_qr_code(qr_target);
@@ -1188,8 +1223,7 @@ static void draw_page_content(const app_data_t *data, uint8_t timer_progress,
             }
         }
         draw_side_buttons();
-        draw_status(timer_progress);
-        draw_subpage_indicator(data);
+        draw_footer(data, timer_progress);
         return;
     }
     bool show_event_image = false;
@@ -1361,8 +1395,7 @@ static void draw_page_content(const app_data_t *data, uint8_t timer_progress,
         break;
     }
     draw_side_buttons();
-    draw_status(timer_progress);
-    draw_subpage_indicator(data);
+    draw_footer(data, timer_progress);
 }
 
 static void draw_page(const app_data_t *data, uint8_t timer_progress,
@@ -1503,14 +1536,14 @@ static void ui_task(void *unused)
                     }
                 }
             }
-            if (touched && !was_touched && y >= 228 && x >= 230 && x < 254) {
+            if (touched && !was_touched && y >= 220 && x >= 242 && x < 266) {
                 qr_visible = !qr_visible;
             }
-            if (touched && !was_touched && y >= 228 && x >= 258 && x < 282) {
+            if (touched && !was_touched && y >= 220 && x >= 269 && x < 293) {
                 sleep_pending = true;
                 ESP_LOGI("ui", "Entering deep sleep after touch release");
             }
-            if (touched && !was_touched && y >= 228 && x >= 286 && x < 310) {
+            if (touched && !was_touched && y >= 220 && x >= 296 && x < 320) {
                 setup_touch_started_at = now;
             }
             if (touched && setup_touch_started_at != 0 &&
@@ -1520,7 +1553,7 @@ static void ui_task(void *unused)
                 setup_touch_started_at = 0;
                 start_manual_ota_update(snapshot);
             }
-            if (!touched && was_touched && y >= 228 && x >= 286 && x < 310 &&
+            if (!touched && was_touched && y >= 220 && x >= 296 && x < 320 &&
                 setup_touch_started_at != 0) {
                 setup_touch_started_at = 0;
                 if (config_setup_ap_active()) {
@@ -1584,7 +1617,7 @@ static void ui_task(void *unused)
                 sleep_pending = false;
             }
             if (err != ESP_ERR_INVALID_STATE) {
-                display_fill_rect(0, 34, DISPLAY_WIDTH, 188, COLOR_BACKGROUND);
+                display_fill_rect(0, 34, DISPLAY_WIDTH, 186, COLOR_BACKGROUND);
                 display_text(70, 105, "BERÜHREN ZUM AUFWACHEN",
                              COLOR_ORANGE, 1);
                 display_process();
@@ -1675,9 +1708,6 @@ static void ui_task(void *unused)
             } else if (previous_event_image_page_active) {
                 data_release_event_image();
             }
-            if (snapshot->from_cache && !splash_visible) {
-                display_text_bg(146, 225, "CACHE", COLOR_ORANGE, COLOR_PANEL, 1);
-            }
             memcpy(previous, snapshot, sizeof(*snapshot));
             previous_page = active_page;
             previous_subpage = active_subpage[active_page];
@@ -1690,9 +1720,6 @@ static void ui_task(void *unused)
             previous_ota_progress = current_ota_progress;
         } else if (clock_changed) {
             draw_page(snapshot, timer_progress, splash_visible);
-            if (snapshot->from_cache && !splash_visible) {
-                display_text_bg(146, 225, "CACHE", COLOR_ORANGE, COLOR_PANEL, 1);
-            }
             previous_splash_visible = splash_visible;
         } else if (previous_timer_second != timer_progress) {
             display_set_page_timer(timer_progress);

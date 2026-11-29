@@ -560,6 +560,11 @@ const char *ota_get_version(void)
     return version;
 }
 
+const char *ota_get_pending_version(void)
+{
+    return s_current_manifest.version;
+}
+
 const char *ota_get_error(void)
 {
     return s_error[0] ? s_error : "No error";

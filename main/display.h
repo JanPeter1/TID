@@ -25,6 +25,7 @@ void display_line(int x0, int y0, int x1, int y1, uint16_t color);
 void display_circle(int center_x, int center_y, int radius, uint16_t color);
 void display_fill_circle(int center_x, int center_y, int radius, uint16_t color);
 void display_set_page_timer(uint8_t elapsed_seconds);
+void display_set_page_timer_pos(int x, int y);
 esp_err_t display_draw_tide_chart(const int32_t *values, size_t count,
                                   int32_t minimum, int32_t maximum);
 esp_err_t display_draw_qr_code(int x, int y, int size, const char *data);

@@ -61,5 +61,8 @@ void ota_set_status_callback(ota_status_callback_t callback);
 /* Get the current firmware version string. */
 const char *ota_get_version(void);
 
+/* Get the version of the pending/available update (empty string if none). */
+const char *ota_get_pending_version(void);
+
 /* Get the last error message. */
 const char *ota_get_error(void);

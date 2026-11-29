@@ -373,6 +373,17 @@ void display_fill_circle(int center_x, int center_y, int radius, uint16_t color)
     lv_obj_set_style_bg_opa(object, LV_OPA_COVER, 0);
 }
 
+static int s_page_timer_x = 207;
+static int s_page_timer_y = 225;
+
+void display_set_page_timer_pos(int x, int y)
+{
+    s_page_timer_x = x;
+    s_page_timer_y = y;
+    if (page_timer_arc)
+        set_scaled_position(page_timer_arc, x, y);
+}
+
 void display_set_page_timer(uint8_t elapsed_seconds)
 {
     if (!screen) return;
@@ -384,7 +395,7 @@ void display_set_page_timer(uint8_t elapsed_seconds)
         }
         lv_obj_remove_style_all(page_timer_arc);
         set_scaled_size(page_timer_arc, 14, 14);
-        set_scaled_position(page_timer_arc, 207, 225);
+        set_scaled_position(page_timer_arc, s_page_timer_x, s_page_timer_y);
         lv_obj_set_clickable(page_timer_arc, false);
         lv_obj_set_scrollable(page_timer_arc, false);
         lv_arc_set_rotation(page_timer_arc, 270);
